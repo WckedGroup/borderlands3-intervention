@@ -4,6 +4,9 @@ Menu* MainMenu = new Menu("Borderlands 3 Intervention 1.3", { 500, 200 }, { 300,
 Toggle* aimbotNearestAim;
 Toggle* aimbotNearestPlayer;
 Toggle* aimbotEnabled;
+Toggle* aimbotUseFov;
+Slider* aimbotFov;
+Label* aimbotFovValue;
 Toggle* draw2DBoxes;
 Toggle* draw3DBoxes;
 Toggle* drawItems;
@@ -70,13 +73,19 @@ void BuildMainMenu()
 
 	Tab* aimbotTab = new Tab("Aimbot", false);
 
-	aimbotNearestAim = new Toggle({ 5.0f, 5.0f }, "Nearest Aim", true, [](bool value) { aimbotNearestPlayer->Toggled = !value; });
-	aimbotNearestPlayer = new Toggle({ 5.0f, 30.0f }, "Nearest Player", false, [](bool value) { aimbotNearestAim->Toggled = !value; });
-	aimbotEnabled = new Toggle({ 5.0f, 55.0f }, "Always Enabled");
+        aimbotNearestAim = new Toggle({ 5.0f, 5.0f }, "Nearest Aim", true, [](bool value) { aimbotNearestPlayer->Toggled = !value; });
+        aimbotNearestPlayer = new Toggle({ 5.0f, 30.0f }, "Nearest Player", false, [](bool value) { aimbotNearestAim->Toggled = !value; });
+        aimbotEnabled = new Toggle({ 5.0f, 55.0f }, "Always Enabled");
+        aimbotUseFov = new Toggle({ 5.0f, 80.0f }, "Limit FOV", true);
+        aimbotFov = new Slider("FOV", { 5.0f, 105.0f }, { 250.0f, 12.0f }, 45.0f, 5.0f, 120.0f, 1.0f);
+        aimbotFovValue = new Label(std::format("FOV: {:.0f}\xC2\xB0", aimbotFov->CurrentValue), { 5.0f, 130.0f }, false, false);
 
-	aimbotTab->AddChild(aimbotNearestAim);
-	aimbotTab->AddChild(aimbotNearestPlayer);
-	aimbotTab->AddChild(aimbotEnabled);
+        aimbotTab->AddChild(aimbotNearestAim);
+        aimbotTab->AddChild(aimbotNearestPlayer);
+        aimbotTab->AddChild(aimbotEnabled);
+        aimbotTab->AddChild(aimbotUseFov);
+        aimbotTab->AddChild(aimbotFov);
+        aimbotTab->AddChild(aimbotFovValue);
 
 	Tab* weaponTab = new Tab("Weapon", false);
 

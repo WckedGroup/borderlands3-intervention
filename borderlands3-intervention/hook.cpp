@@ -9,6 +9,51 @@ void Aimbot(UWorld* world, UCanvas* canvas, TArray<AActor*> actors, FVector came
 
 void DrawAimTrace(UWorld* world, UCanvas* canvas, APlayerController* localController, FVector cameraLocation, FRotator rotation);
 
+static bool IsFovEnabled()
+{
+        return aimbotUseFov && aimbotUseFov->Toggled && aimbotFov;
+}
+
+static bool IsPointWithinFov(const FVector& cameraLoc, const FRotator& cameraRot, const FVector& targetPoint)
+{
+        if (!IsFovEnabled())
+                return true;
+
+        if (targetPoint.X == 0.0f && targetPoint.Y == 0.0f && targetPoint.Z == 0.0f)
+                return false;
+
+        auto desiredRotation = UKismetMathLibrary::FindLookAtRotation(cameraLoc, targetPoint);
+        auto deltaRotation = UKismetMathLibrary::NormalizedDeltaRotator(desiredRotation, cameraRot);
+
+        float fovLimit = aimbotFov->CurrentValue;
+
+        if (fovLimit <= 0.0f)
+                return true;
+
+        float yaw = deltaRotation.Yaw;
+        float pitch = deltaRotation.Pitch;
+
+        return (yaw * yaw + pitch * pitch) <= (fovLimit * fovLimit);
+}
+
+static void DrawAimbotFovCircle(UCanvas* canvas, const FVector2D& center, float radius)
+{
+        if (!IsFovEnabled() || radius <= 0.0f)
+                return;
+
+        const int segments = 64;
+        const float step = static_cast<float>(M_PI * 2.0) / static_cast<float>(segments);
+        FVector2D previousPoint{ center.X + radius, center.Y };
+
+        for (int index = 1; index <= segments; ++index)
+        {
+                float angle = step * static_cast<float>(index);
+                FVector2D point{ center.X + radius * cosf(angle), center.Y + radius * sinf(angle) };
+                canvas->DrawLine(previousPoint, point, 1.0f, ACCENT_COLOR);
+                previousPoint = point;
+        }
+}
+
 void ProcessWeaponComponents(AWeapon* currentWeapon)
 {
 	auto recoilComponent = (UWeaponRecoilComponent*)currentWeapon->GetComponentByClass(UWeaponRecoilComponent::StaticClass());
@@ -136,7 +181,21 @@ void PostRenderHook(UGameViewportClient* viewport, UCanvas* canvas)
 				localController->SetIgnoreLookInput(visible);
 			};
 
-			MainMenu->Render(canvas);
+                        if (aimbotFovValue && aimbotFov)
+                        {
+                                if (IsFovEnabled())
+                                {
+                                        aimbotFovValue->TextColor = TEXT_COLOR;
+                                        aimbotFovValue->Text = std::format("FOV: {:.0f}\xC2\xB0", aimbotFov->CurrentValue);
+                                }
+                                else
+                                {
+                                        aimbotFovValue->TextColor = Grey;
+                                        aimbotFovValue->Text = "FOV disabled";
+                                }
+                        }
+
+                        MainMenu->Render(canvas);
 			localController->GetViewportSize(&sizeX, &sizeY);
 			canvas->UDrawTextCenteredS(UCanvas::robotoDistanceField, "Borderlands 3 Intervention V1.3 - Made by Barata - [Home] for menu", { sizeX / 2.0f, 15.0f }, ACCENT_COLOR);
 
@@ -642,11 +701,29 @@ void Aimbot(UWorld* world, UCanvas* canvas, TArray<AActor*> actors, FVector came
 {
 	AActor* closestActor = nullptr;
 	FVector closestPoint;
-	FVector2D s1, closestScreenPoint{ 0.0f, 0.0f };
-	static FVector2D screenCenter{ (float)(sizeX / 2), (float)(sizeY / 2) };
-	static FVector2D screenSize{ (float)(sizeX), (float)(sizeY) };
-	std::unordered_set <ValidTarget*> validTargets;
-	float closestDistance = 9999999999.0f;
+        FVector2D s1, closestScreenPoint{ 0.0f, 0.0f };
+        FVector2D screenCenter{ (float)(sizeX / 2), (float)(sizeY / 2) };
+        FVector2D screenSize{ (float)(sizeX), (float)(sizeY) };
+        std::unordered_set <ValidTarget*> validTargets;
+        float closestDistance = 9999999999.0f;
+
+        if (IsFovEnabled() && localController && localController->PlayerCameraManager)
+        {
+                float cameraFov = localController->PlayerCameraManager->GetFOVAngle();
+                float desiredFov = aimbotFov->CurrentValue;
+
+                if (cameraFov > 0.0f && desiredFov > 0.0f)
+                {
+                        float tanCamera = tanf(D2R(cameraFov) / 2.0f);
+                        float tanDesired = tanf(D2R(desiredFov) / 2.0f);
+
+                        if (tanCamera > 0.0001f)
+                        {
+                                float radius = (tanDesired / tanCamera) * (screenSize.Y / 2.0f);
+                                DrawAimbotFovCircle(canvas, screenCenter, radius);
+                        }
+                }
+        }
 
 	for (int i = 0; i < actors.Num(); i++)
 	{
@@ -796,42 +873,51 @@ void Aimbot(UWorld* world, UCanvas* canvas, TArray<AActor*> actors, FVector came
 		}
 	}
 
-	FVector pointOut;
+        for (auto target : validTargets)
+        {
+                float distance = 9999.0f;
+                FVector candidatePoint = FVector::ZeroVector;
+                bool hasValidPoint = false;
 
-	for (auto target : validTargets)
-	{
-		float distance = 9999.0f;
+                if (target->Mesh)
+                {
+                        distance = GetClosestToCenterVisibleBone(target->Mesh, world, cameraLoc, screenCenter, localController, aimbotNearestAim->Toggled, candidatePoint);
+                        hasValidPoint = !(candidatePoint.X == 0.0f && candidatePoint.Y == 0.0f && candidatePoint.Z == 0.0f);
+                }
+                else
+                {
+                        candidatePoint = target->Point;
 
-		if (target->Mesh)
-		{
-			distance = GetClosestToCenterVisibleBone(target->Mesh, world, cameraLoc, screenCenter, localController, aimbotNearestAim->Toggled, pointOut);
-		}
-		else
-		{
-			if (aimbotNearestAim->Toggled)
-			{
-				if (!localController->ProjectWorldLocationToScreen(target->Point, true, s1))
-					continue;
+                        if (aimbotNearestAim->Toggled)
+                        {
+                                if (localController->ProjectWorldLocationToScreen(candidatePoint, true, s1))
+                                {
+                                        distance = s1.DistTo(screenCenter);
+                                        hasValidPoint = true;
+                                }
+                        }
+                        else
+                        {
+                                distance = candidatePoint.DistTo(cameraLoc);
+                                hasValidPoint = !(candidatePoint.X == 0.0f && candidatePoint.Y == 0.0f && candidatePoint.Z == 0.0f);
+                        }
+                }
 
-				distance = s1.DistTo(screenCenter);
-				pointOut = target->Point;
-			}
-			else
-			{
-				distance = target->Point.DistTo(cameraLoc);
-				pointOut = target->Point;
-			}
-		}
+                if (candidatePoint.X == 0.0f && candidatePoint.Y == 0.0f && candidatePoint.Z == 0.0f)
+                        hasValidPoint = false;
 
-		if (closestDistance > distance)
-		{
-			closestDistance = distance;
-			closestPoint = pointOut;
-		}
+                if (hasValidPoint && IsPointWithinFov(cameraLoc, cameraRot, candidatePoint))
+                {
+                        if (closestDistance > distance)
+                        {
+                                closestDistance = distance;
+                                closestPoint = candidatePoint;
+                        }
+                }
 
-		delete target;
-		target = NULL;
-	}
+                delete target;
+                target = NULL;
+        }
 
 	if ((localController->IsInputKeyDown(FKey("LeftAlt")) || aimbotEnabled->Toggled) && closestPoint.X != 0.0f && closestPoint.Y != 0.0f && closestPoint.Z != 0.0f)
 	{

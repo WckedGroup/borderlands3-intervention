@@ -2566,17 +2566,29 @@ public:
 		return CompToWorld;
 	};
 
-	class FVector GetCameraLocation()
-	{
-		static UObject* fn = nullptr;
+        class FVector GetCameraLocation()
+        {
+                static UObject* fn = nullptr;
 
-		if (fn == nullptr)
-			fn = UObject::FindObject<UObject>("Function Engine.PlayerCameraManager.GetCameraLocation");
+                if (fn == nullptr)
+                        fn = UObject::FindObject<UObject>("Function Engine.PlayerCameraManager.GetCameraLocation");
 
-		FVector CompToWorld;
-		ProcessEvent(this, fn, &CompToWorld);
-		return CompToWorld;
-	}
+                FVector CompToWorld;
+                ProcessEvent(this, fn, &CompToWorld);
+                return CompToWorld;
+        }
+
+        float GetFOVAngle()
+        {
+                static UObject* fn = nullptr;
+
+                if (fn == nullptr)
+                        fn = UObject::FindObject<UObject>("Function Engine.PlayerCameraManager.GetFOVAngle");
+
+                float fov = 0.0f;
+                ProcessEvent(this, fn, &fov);
+                return fov;
+        }
 };
 
 #ifdef _MSC_VER
